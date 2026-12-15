@@ -1,0 +1,64 @@
+<script>
+const state={user:null,units:[],unitId:'',page:'dashboard'};
+const $=id=>document.getElementById(id);
+const money=n=>'Rp '+Number(n||0).toLocaleString('id-ID');
+function call(fn,...args){return new Promise((resolve,reject)=>google.script.run.withSuccessHandler(resolve).withFailureHandler(e=>reject(new Error(e.message||e)))[fn](...args));}
+function setStatus(s){$('status').textContent=s;}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+async function init(){
+  try{
+    const r=await call('api_bootstrap'); if(!r.ok) throw new Error(r.error);
+    state.user=r.user;state.units=r.units;state.unitId=r.user.role==='SUPER_ADMIN'?'':r.user.unitId;
+    $('userName').textContent=r.user.name+' · '+r.user.role;
+    $('unitSelect').innerHTML=(r.user.role==='SUPER_ADMIN'?'<option value="">Semua unit</option>':'')+r.units.map(u=>`<option value="${esc(u.ID_Unit)}">${esc(u.Nama_Unit)}</option>`).join('');
+    $('unitSelect').value=state.unitId; $('unitSelect').addEventListener('change',e=>{state.unitId=e.target.value;render();});
+    document.querySelectorAll('.nav').forEach(b=>b.addEventListener('click',()=>{state.page=b.dataset.page;document.querySelectorAll('.nav').forEach(x=>x.classList.toggle('active',x===b));render();}));
+    setStatus('Terhubung');render();
+  }catch(e){$('content').innerHTML=`<div class="error">${esc(e.message)}<br><br>Pastikan akun sudah terdaftar di sheet Users.</div>`;setStatus('Akses gagal');}
+}
+async function render(){
+  const names={dashboard:'Dashboard',sales:'Penjualan',products:'Produk',hpp:'Harga Pokok Produksi',orders:'Pesanan',finance:'Keuangan',reports:'Laporan'};
+  $('pageTitle').textContent=names[state.page]; $('content').innerHTML='<div class="loading">Memuat data...</div>';
+  try{
+    if(state.page==='dashboard'){const d=await call('api_dashboard',state.unitId);showDashboard(d);}
+    if(state.page==='products')showProducts(await call('api_getProducts',state.unitId));
+    if(state.page==='hpp')showHpp(await call('api_getProducts',state.unitId));
+    if(state.page==='sales')showSales(await call('api_getProducts',state.unitId));
+    if(state.page==='orders')showOrderForm();
+    if(state.page==='finance')showFinanceForm();
+    if(state.page==='reports'){const d=await call('api_report',state.unitId,'','');showReport(d);}
+  }catch(e){$('content').innerHTML=`<div class="error">${esc(e.message)}</div>`;}
+}
+function showDashboard(d){
+ $('content').innerHTML=`<div class="cards">
+ ${[['Total Penjualan',money(d.totalSales)],['HPP Terjual',money(d.cogs)],['Estimasi Laba Bersih',money(d.netEstimate)],['Transaksi',d.transactionCount]].map(x=>`<div class="card"><span>${x[0]}</span><strong>${x[1]}</strong></div>`).join('')}
+ </div><div class="grid2"><div class="panel"><h2>Ringkasan Keuangan</h2><p>Total pengeluaran: <b>${money(d.totalExpense)}</b></p><p>Laba kotor: <b>${money(d.grossProfit)}</b></p><p>Estimasi laba bersih: <b>${money(d.netEstimate)}</b></p></div><div class="panel"><h2>Aktivitas</h2><p>Jumlah transaksi: <b>${d.transactionCount}</b></p><p>Jumlah pesanan: <b>${d.orderCount}</b></p><p class="muted">Angka mengikuti seluruh data yang tersedia. Filter periode akan ditambahkan pada tahap berikutnya.</p></div></div>`;
+}
+function showProducts(rows){
+ $('content').innerHTML=`<div class="panel"><h2>Tambah Produk</h2><form class="form" id="productForm"><label>Nama produk<input name="Nama_Produk" required></label><label>Harga jual (Rp)<input name="Harga_Jual" type="number" min="0" required></label><button class="btn">Simpan produk</button></form><div id="msg"></div></div><div class="panel"><h2>Daftar Produk</h2>${table(['ID','Produk','Harga Jual','Status'],rows.map(r=>[r.ID_Produk,r.Nama_Produk,money(r.Harga_Jual),r.Status]))}</div>`;
+ $('productForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);try{await call('api_saveProduct',{Nama_Produk:f.get('Nama_Produk'),Harga_Jual:f.get('Harga_Jual'),ID_Unit:state.unitId});$('msg').innerHTML='<div class="success">Produk tersimpan.</div>';render();}catch(x){$('msg').textContent=x.message;}};
+}
+async function showHpp(products){
+ const rows=await call('api_getHpp',state.unitId,'');
+ $('content').innerHTML=`<div class="panel"><h2>Tambah Komponen HPP per Porsi</h2><form class="form" id="hppForm"><label>Produk<select name="ID_Produk" required>${products.map(p=>`<option value="${esc(p.ID_Produk)}">${esc(p.Nama_Produk)}</option>`).join('')}</select></label><label>Komponen biaya<input name="Komponen_Biaya" required placeholder="Contoh: bahan baku"></label><label>Biaya per porsi (Rp)<input name="Biaya_Per_Porsi" type="number" min="0" required></label><button class="btn">Simpan komponen</button></form><div id="msg"></div></div><div class="panel"><h2>Komponen HPP</h2>${table(['Produk ID','Komponen','Biaya/porsi'],rows.map(r=>[r.ID_Produk,r.Komponen_Biaya,money(r.Biaya_Per_Porsi)]))}</div>`;
+ $('hppForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);try{await call('api_saveHpp',{ID_Unit:state.unitId,ID_Produk:f.get('ID_Produk'),Komponen_Biaya:f.get('Komponen_Biaya'),Biaya_Per_Porsi:f.get('Biaya_Per_Porsi')});render();}catch(x){$('msg').textContent=x.message;}};
+}
+function showSales(products){
+ $('content').innerHTML=`<div class="panel"><h2>Transaksi Penjualan</h2><form id="saleForm" class="form"><label>Produk<select name="ID_Produk">${products.map(p=>`<option value="${esc(p.ID_Produk)}">${esc(p.Nama_Produk)} — ${money(p.Harga_Jual)}</option>`).join('')}</select></label><label>Jumlah<input name="Qty" type="number" min="1" value="1" required></label><label>Metode pembayaran<select name="Metode"><option>Tunai</option><option>Transfer</option><option>QRIS</option></select></label><label>Jumlah dibayar (Rp)<input name="Bayar" type="number" min="0" required></label><button class="btn">Simpan transaksi</button></form><div id="msg"></div></div><p class="muted">Versi awal menerima satu jenis produk per transaksi. Keranjang multi-produk akan disempurnakan pada iterasi berikutnya.</p>`;
+ $('saleForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);try{const r=await call('api_createSale',{ID_Unit:state.unitId,items:[{ID_Produk:f.get('ID_Produk'),Qty:f.get('Qty')}],Metode:f.get('Metode'),Bayar:f.get('Bayar')});$('msg').innerHTML=`<div class="success">Transaksi ${esc(r.id)} tersimpan. Total ${money(r.total)} · Kembalian ${money(r.change)}</div>`;}catch(x){$('msg').innerHTML=`<div class="error">${esc(x.message)}</div>`;}};
+}
+function showOrderForm(){
+ $('content').innerHTML=`<div class="panel"><h2>Buat Pesanan</h2><form id="orderForm" class="form"><label>Nama pelanggan<input name="Pelanggan" required></label><label>Kontak<input name="Kontak"></label><label>Metode pengambilan<input name="Metode" placeholder="Ambil / antar"></label><label>Catatan<textarea name="Catatan"></textarea></label><label>Total pesanan (Rp)<input name="Total" type="number" min="0" value="0"></label><button class="btn">Simpan pesanan</button></form><div id="msg"></div></div>`;
+ $('orderForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);try{const r=await call('api_createOrder',{ID_Unit:state.unitId,Pelanggan:f.get('Pelanggan'),Kontak:f.get('Kontak'),Metode:f.get('Metode'),Catatan:f.get('Catatan'),Total:f.get('Total')});$('msg').innerHTML=`<div class="success">Pesanan ${esc(r.ID_Pesanan)} tersimpan.</div>`;}catch(x){$('msg').textContent=x.message;}};
+}
+function showFinanceForm(){
+ $('content').innerHTML=`<div class="panel"><h2>Catat Pengeluaran</h2><form id="expenseForm" class="form"><label>Tanggal<input name="Tanggal" type="date"></label><label>Kategori<input name="Kategori" required placeholder="Operasional, transportasi, dll."></label><label>Keterangan<input name="Keterangan"></label><label>Jumlah (Rp)<input name="Jumlah" type="number" min="1" required></label><button class="btn">Simpan pengeluaran</button></form><div id="msg"></div></div>`;
+ $('expenseForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);try{await call('api_createExpense',{ID_Unit:state.unitId,Tanggal:f.get('Tanggal'),Kategori:f.get('Kategori'),Keterangan:f.get('Keterangan'),Jumlah:f.get('Jumlah')});$('msg').innerHTML='<div class="success">Pengeluaran tersimpan.</div>';}catch(x){$('msg').textContent=x.message;}};
+}
+function showReport(d){
+ $('content').innerHTML=`<div class="cards"><div class="card"><span>Penjualan</span><strong>${money(d.summary.totalSales)}</strong></div><div class="card"><span>Pengeluaran</span><strong>${money(d.summary.totalExpense)}</strong></div><div class="card"><span>HPP</span><strong>${money(d.summary.cogs)}</strong></div><div class="card"><span>Estimasi laba bersih</span><strong>${money(d.summary.netEstimate)}</strong></div></div><div class="panel"><h2>Transaksi Penjualan</h2>${table(['ID Transaksi','Tanggal','Metode','Total','Status'],d.sales.map(r=>[r.ID_Transaksi,formatDate(r.Tanggal),r.Metode,money(r.Total),r.Status_Pembayaran]))}</div>`;
+}
+function table(headers,rows){return `<div style="overflow:auto"><table class="table"><thead><tr>${headers.map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.length?rows.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join(''):`<tr><td colspan="${headers.length}" class="muted">Belum ada data</td></tr>`}</tbody></table></div>`;}
+function formatDate(d){if(!d)return '-';const x=new Date(d);return isNaN(x)?String(d):x.toLocaleDateString('id-ID');}
+init();
+</script>

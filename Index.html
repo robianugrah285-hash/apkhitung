@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <?!= include('Style'); ?>
+</head>
+<body>
+  <div id="app">
+    <aside class="sidebar">
+      <div class="brand"><div class="brand-mark">S</div><div><b>SADAYA GROUP</b><small>Business Management</small></div></div>
+      <nav>
+        <button class="nav active" data-page="dashboard">▦ Dashboard</button>
+        <button class="nav" data-page="sales">＋ Penjualan</button>
+        <button class="nav" data-page="products">▣ Produk</button>
+        <button class="nav" data-page="hpp">⌗ HPP</button>
+        <button class="nav" data-page="orders">▤ Pesanan</button>
+        <button class="nav" data-page="finance">◈ Keuangan</button>
+        <button class="nav" data-page="reports">▥ Laporan</button>
+      </nav>
+      <div class="side-foot">SGBMS · v0.1</div>
+    </aside>
+    <main class="main">
+      <header class="topbar"><div><span class="eyebrow">WORKSPACE</span><h1 id="pageTitle">Dashboard</h1></div><div class="userbox"><span id="userName">Memuat...</span><span class="avatar">S</span></div></header>
+      <section class="toolbar"><label>Unit bisnis <select id="unitSelect"><option value="">Semua unit</option></select></label><span id="status" class="muted">Menghubungkan...</span></section>
+      <section id="content"><div class="loading">Memuat aplikasi...</div></section>
+    </main>
+  </div>
+  <?!= include('JavaScript'); ?>
+</body>
+</html>
